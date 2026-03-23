@@ -36,19 +36,25 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
 
   CardAccount? _existingCard;
   bool _isLoading = false;
+  // True while fetching an existing card — the form is not rendered until
+  // loading completes so that initialValue props are set on first build.
+  bool _isInitialLoading = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.cardId != null) {
+      _isInitialLoading = true;
       _loadExistingCard();
     }
   }
 
   Future<void> _loadExistingCard() async {
     final card = await ref.read(cardsRepositoryProvider).getById(widget.cardId!);
-    if (card != null && mounted) {
-      setState(() {
+    if (!mounted) return;
+    setState(() {
+      _isInitialLoading = false;
+      if (card != null) {
         _existingCard = card;
         _name = card.name;
         _lastFour = card.lastFourDigits;
@@ -60,8 +66,8 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
         _promoDrafts
           ..clear()
           ..addAll(card.promoTransactions.map(_PromoTransactionDraft.fromModel));
-      });
-    }
+      }
+    });
   }
 
   @override
@@ -71,7 +77,9 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
       appBar: AppBar(
         title: Text(isEdit ? 'Edit Card' : 'Add Card'),
       ),
-      body: Form(
+      body: _isInitialLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Form(
         key: _formKey,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
