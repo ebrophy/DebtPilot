@@ -1,4 +1,4 @@
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:debt_pilot/core/utils/interest_calc.dart';
 
@@ -12,13 +12,13 @@ void main() {
       expect(InterestCalc.monthlyInterestCents(100000, 0.0), equals(0));
     });
 
-    test('24% APR on $1,000 balance = $20/mo', () {
+    test(r'24% APR on $1,000 balance = $20/mo', () {
       // $1,000 * 24% / 12 = $20.00
       final interest = InterestCalc.monthlyInterestCents(100000, 24.0);
       expect(interest, equals(2000)); // $20.00 in cents
     });
 
-    test('19.99% APR on $5,000 balance', () {
+    test(r'19.99% APR on $5,000 balance', () {
       // $5,000 * 19.99% / 12 ≈ $83.29
       final interest = InterestCalc.monthlyInterestCents(500000, 19.99);
       expect(interest, inInclusiveRange(8300, 8400));
