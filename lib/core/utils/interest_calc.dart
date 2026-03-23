@@ -1,6 +1,5 @@
-import 'package:decimal/decimal.dart';
+import 'dart:math' as math;
 
-/// Precise interest calculations using [Decimal] to avoid floating-point drift.
 class InterestCalc {
   InterestCalc._();
 
@@ -11,24 +10,18 @@ class InterestCalc {
   static int monthlyInterestCents(int balanceCents, double apr) {
     if (balanceCents <= 0 || apr <= 0) return 0;
 
-    final balance = Decimal.fromInt(balanceCents);
-    final rate = Decimal.parse(apr.toString()) /
-        Decimal.fromInt(100) /
-        Decimal.fromInt(12);
-    final interest = balance * rate;
-    return interest.floor().toInt();
+    final rate = apr / 100 / 12;
+    final interest = balanceCents * rate;
+    return interest.floor();
   }
 
   /// Daily interest in cents, for precise day-based calculations.
   static int dailyInterestCents(int balanceCents, double apr) {
     if (balanceCents <= 0 || apr <= 0) return 0;
 
-    final balance = Decimal.fromInt(balanceCents);
-    final rate = Decimal.parse(apr.toString()) /
-        Decimal.fromInt(100) /
-        Decimal.fromInt(365);
-    final interest = balance * rate;
-    return interest.floor().toInt();
+    final rate = apr / 100 / 365;
+    final interest = balanceCents * rate;
+    return interest.floor();
   }
 
   /// Total interest over [months] months at a fixed balance and APR.
@@ -61,38 +54,13 @@ class InterestCalc {
       return (balanceCents / months).ceil();
     }
 
-    final r = Decimal.parse(apr.toString()) /
-        Decimal.fromInt(100) /
-        Decimal.fromInt(12);
-    final balance = Decimal.fromInt(balanceCents);
+    final monthlyRate = apr / 100 / 12;
+    final factor = math.pow(1 + monthlyRate, months).toDouble();
+    final denominator = factor - 1;
 
-    // PMT = P * r * (1 + r)^n / ((1 + r)^n - 1)
-    final onePlusR = Decimal.one + r;
+    if (denominator == 0) return balanceCents;
 
-    // Compute (1+r)^n using double for the exponent, then convert back
-    final onePlusRDouble = double.parse(onePlusR.toString());
-    final factor = Decimal.parse(
-      onePlusRDouble
-          .toDouble()
-          .pow(months)
-          .toStringAsFixed(10),
-    );
-    final numerator = balance * r * factor;
-    final denominator = factor - Decimal.one;
-
-    if (denominator == Decimal.zero) return balanceCents;
-
-    final pmt = numerator / denominator;
-    return pmt.ceil().toInt();
-  }
-}
-
-extension _DoubleEx on double {
-  double pow(int exponent) {
-    var result = 1.0;
-    for (var i = 0; i < exponent; i++) {
-      result *= this;
-    }
-    return result;
+    final payment = balanceCents * monthlyRate * factor / denominator;
+    return payment.ceil();
   }
 }

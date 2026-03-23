@@ -5,7 +5,7 @@ part 'payment_schedule.g.dart';
 
 /// A single card's payment for one month.
 @freezed
-class CardPayment with _$CardPayment {
+abstract class CardPayment with _$CardPayment {
   const factory CardPayment({
     required String cardId,
     required String cardName,
@@ -21,7 +21,7 @@ class CardPayment with _$CardPayment {
 
 /// All card payments for a single month.
 @freezed
-class MonthlyPayment with _$MonthlyPayment {
+abstract class MonthlyPayment with _$MonthlyPayment {
   const factory MonthlyPayment({
     required DateTime month,
     required List<CardPayment> cardPayments,

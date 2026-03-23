@@ -27,11 +27,20 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            // v1 → v2: replaced the three single-promo columns with a JSON
+            // array column. Drop and recreate the cards table.
+            // (Safe in dev — no production data yet.)
+            await m.drop(cardsTable);
+            await m.create(cardsTable);
+          }
+        },
       );
 }
 

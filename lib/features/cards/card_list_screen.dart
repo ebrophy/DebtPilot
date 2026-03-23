@@ -127,30 +127,30 @@ class _TotalDebtBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Total Debt',
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                Currency.format(totalDebt),
-                style: theme.textTheme.displayMedium?.copyWith(
-                  color: AppColors.danger,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Total Debt',
+                  style: theme.textTheme.bodyMedium,
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  Currency.format(totalDebt),
+                  style: theme.textTheme.displayMedium?.copyWith(
+                    color: AppColors.danger,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('$cardCount card${cardCount == 1 ? '' : 's'}',
-                  style: theme.textTheme.bodyMedium),
-            ],
+          const SizedBox(width: 12),
+          Text(
+            '$cardCount card${cardCount == 1 ? '' : 's'}',
+            style: theme.textTheme.bodyMedium,
           ),
         ],
       ),

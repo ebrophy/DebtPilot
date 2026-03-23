@@ -4,7 +4,7 @@ part 'cash_flow.freezed.dart';
 part 'cash_flow.g.dart';
 
 @freezed
-class CashFlow with _$CashFlow {
+abstract class CashFlow with _$CashFlow {
   const factory CashFlow({
     required int monthlyIncomeCents,
     required int fixedExpensesCents,

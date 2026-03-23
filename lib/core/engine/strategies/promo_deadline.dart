@@ -1,14 +1,23 @@
+import '../../models/card_account.dart';
+import '../../models/promo_transaction.dart';
 import '../../models/payment_schedule.dart';
 import '../../utils/currency.dart';
 import 'strategy.dart';
 
 /// Promo Deadline — Guarantee every promo balance is cleared before expiry.
 ///
-/// 1. For each promo card compute: required_monthly = balance / months_left
-/// 2. Reserve that amount (on top of minimums)
-/// 3. Avalanche any remaining budget on non-promo cards (highest APR first)
-/// 4. If budget can't cover all required amounts, flag INFEASIBLE and
-///    prioritise by: highest (postPromoApr × remaining balance) — max damage
+/// Works on individual (card, tranche) pairs rather than whole cards, so a
+/// card like PayPal Credit with several stacked 0% promotions has each segment
+/// treated as an independent deadline.
+///
+/// Algorithm:
+/// 1. Allocate minimums on all cards.
+/// 2. For every active promo tranche, compute:
+///      required_extra = tranche_balance / months_left − already_allocated
+/// 3. Sort tranches by urgency (highest post-promo damage: APR × balance).
+/// 4. Fund each tranche's required extra in priority order.
+/// 5. Avalanche any remaining budget on regular (non-promo) cards.
+/// 6. Push leftover to under-funded promo tranches.
 class PromoDeadlineStrategy extends PayoffStrategy {
   const PromoDeadlineStrategy();
 
@@ -30,14 +39,7 @@ class PromoDeadlineStrategy extends PayoffStrategy {
     final payments = <String, int>{};
     var remaining = availableCents;
 
-    final promoCards = active
-        .where((c) => c.card.isPromoActive(currentMonth))
-        .toList();
-    final regularCards = active
-        .where((c) => !c.card.isPromoActive(currentMonth))
-        .toList();
-
-    // Phase 1: minimums on all cards
+    // Phase 1: minimums on all cards.
     for (final state in active) {
       final min = state.effectiveMinimumCents;
       final paid = min.clamp(0, remaining);
@@ -45,45 +47,61 @@ class PromoDeadlineStrategy extends PayoffStrategy {
       remaining -= paid;
     }
 
-    // Phase 2: compute required extra for each promo card
-    final promoRequired = <String, int>{};
-    for (final state in promoCards) {
-      final monthsLeft =
-          state.card.monthsUntilPromoExpiry(currentMonth) ?? 1;
-      if (monthsLeft <= 0) continue;
-      final alreadyAllocated = payments[state.card.id] ?? 0;
-      final balanceAfterMin =
-          (state.currentBalanceCents - alreadyAllocated).clamp(0, 999999999);
-      final required = (balanceAfterMin / monthsLeft).ceil();
-      promoRequired[state.card.id] = required;
+    // Collect all active promo (card, tranche) pairs.
+    final promoPairs = <_PromoPair>[];
+    for (final state in active) {
+      for (final t in state.card.promoTransactions) {
+        if (!t.isActive(currentMonth)) continue;
+        final bal = state.trancheBalances[t.id] ?? 0;
+        if (bal <= 0) continue;
+        promoPairs.add(_PromoPair(state: state, tranche: t, balanceCents: bal));
+      }
     }
 
-    // Phase 3: sort promo cards by urgency (highest damage if missed first)
-    // damage = postPromoApr * balance
-    final sortedPromo = List.of(promoCards)
-      ..sort((a, b) {
-        final damageA =
-            (a.card.postPromoApr ?? a.card.apr) * a.currentBalanceCents;
-        final damageB =
-            (b.card.postPromoApr ?? b.card.apr) * b.currentBalanceCents;
-        return damageB.compareTo(damageA);
-      });
+    // Phase 2: compute required extra per tranche.
+    final required = <_PromoPair, int>{};
+    for (final pair in promoPairs) {
+      final monthsLeft = pair.tranche.monthsUntilExpiry(currentMonth);
+      if (monthsLeft <= 0) continue;
+      final alreadyAllocated = payments[pair.state.card.id] ?? 0;
+      // Pro-rate the already-allocated minimum against this tranche's share
+      // of the card balance to avoid over-counting.
+      final trancheFraction = pair.state.currentBalanceCents > 0
+          ? pair.balanceCents / pair.state.currentBalanceCents
+          : 0.0;
+      final minContribution =
+          (alreadyAllocated * trancheFraction).round();
+      final balanceAfterMin =
+          (pair.balanceCents - minContribution).clamp(0, pair.balanceCents);
+      final req = (balanceAfterMin / monthsLeft).ceil();
+      required[pair] = req;
+    }
 
-    // Allocate promo required amounts (best-effort if budget is tight)
-    for (final state in sortedPromo) {
+    // Phase 3: sort by urgency (highest damage = post-promo APR × balance).
+    promoPairs.sort((a, b) {
+      final damageA = a.tranche.postPromoApr * a.balanceCents;
+      final damageB = b.tranche.postPromoApr * b.balanceCents;
+      return damageB.compareTo(damageA);
+    });
+
+    // Phase 4: fund required extras (best-effort if budget is tight).
+    for (final pair in promoPairs) {
       if (remaining <= 0) break;
-      final required = promoRequired[state.card.id] ?? 0;
-      if (required <= 0) continue;
-      final extra = required.clamp(0, remaining);
-      payments[state.card.id] = (payments[state.card.id] ?? 0) + extra;
+      final req = required[pair] ?? 0;
+      if (req <= 0) continue;
+      final extra = req.clamp(0, remaining);
+      payments[pair.state.card.id] =
+          (payments[pair.state.card.id] ?? 0) + extra;
       remaining -= extra;
     }
 
-    // Phase 4: avalanche remainder on regular cards (highest APR first)
-    final sortedRegular = List.of(regularCards)
+    // Phase 5: avalanche remainder on non-promo cards.
+    final regularCards = active
+        .where((c) => !c.card.isPromoActive(currentMonth))
+        .toList()
       ..sort((a, b) => b.currentApr.compareTo(a.currentApr));
 
-    for (final state in sortedRegular) {
+    for (final state in regularCards) {
       if (remaining <= 0) break;
       final alreadyPaid = payments[state.card.id] ?? 0;
       final maxExtra = state.currentBalanceCents - alreadyPaid;
@@ -93,8 +111,11 @@ class PromoDeadlineStrategy extends PayoffStrategy {
       remaining -= extra;
     }
 
-    // Also push any leftover to promo cards (in case they weren't fully funded)
-    for (final state in sortedPromo) {
+    // Phase 6: push any leftover to promo cards that weren't fully funded.
+    final promoCards = active
+        .where((c) => c.card.isPromoActive(currentMonth))
+        .toList();
+    for (final state in promoCards) {
       if (remaining <= 0) break;
       final alreadyPaid = payments[state.card.id] ?? 0;
       final maxExtra = state.currentBalanceCents - alreadyPaid;
@@ -117,4 +138,15 @@ class PromoDeadlineStrategy extends PayoffStrategy {
       );
     }).toList();
   }
+}
+
+class _PromoPair {
+  const _PromoPair({
+    required this.state,
+    required this.tranche,
+    required this.balanceCents,
+  });
+  final CardState state;
+  final PromoTransaction tranche;
+  final int balanceCents;
 }

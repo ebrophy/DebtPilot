@@ -11,9 +11,12 @@ class CardsTable extends Table {
   RealColumn get apr => real()();
   IntColumn get minimumPaymentCents => integer()();
   IntColumn get creditLimitCents => integer()();
-  RealColumn get promoApr => real().nullable()();
-  DateTimeColumn get promoExpiresAt => dateTime().nullable()();
-  RealColumn get postPromoApr => real().nullable()();
+
+  /// JSON-encoded list of [PromoTransaction] objects.
+  /// Empty array '[]' means no promo segments.
+  TextColumn get promoTransactionsJson =>
+      text().withDefault(const Constant('[]'))();
+
   IntColumn get statementCloseDay => integer()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();

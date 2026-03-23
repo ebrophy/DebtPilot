@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/models/card_account.dart';
+import '../../core/models/promo_transaction.dart';
 import '../database/app_database.dart';
 import '../database/tables/cards_table.dart';
 
@@ -33,9 +36,7 @@ class CardRepository {
     required double apr,
     required int minimumPaymentCents,
     required int creditLimitCents,
-    double? promoApr,
-    DateTime? promoExpiresAt,
-    double? postPromoApr,
+    List<PromoTransaction> promoTransactions = const [],
     required int statementCloseDay,
   }) async {
     final now = DateTime.now();
@@ -48,9 +49,8 @@ class CardRepository {
       apr: Value(apr),
       minimumPaymentCents: Value(minimumPaymentCents),
       creditLimitCents: Value(creditLimitCents),
-      promoApr: Value(promoApr),
-      promoExpiresAt: Value(promoExpiresAt),
-      postPromoApr: Value(postPromoApr),
+      promoTransactionsJson:
+          Value(_encodeTransactions(promoTransactions)),
       statementCloseDay: Value(statementCloseDay),
       createdAt: Value(now),
       updatedAt: Value(now),
@@ -68,9 +68,8 @@ class CardRepository {
       apr: Value(card.apr),
       minimumPaymentCents: Value(card.minimumPaymentCents),
       creditLimitCents: Value(card.creditLimitCents),
-      promoApr: Value(card.promoApr),
-      promoExpiresAt: Value(card.promoExpiresAt),
-      postPromoApr: Value(card.postPromoApr),
+      promoTransactionsJson:
+          Value(_encodeTransactions(card.promoTransactions)),
       statementCloseDay: Value(card.statementCloseDay),
       createdAt: Value(card.createdAt),
       updatedAt: Value(now),
@@ -80,6 +79,9 @@ class CardRepository {
 
   Future<void> delete(String id) => _db.cardsDao.deleteCard(id);
 
+  // ---------------------------------------------------------------------------
+  // Private helpers
+
   CardAccount _rowToModel(CardsTableData row) => CardAccount(
         id: row.id,
         name: row.name,
@@ -88,11 +90,26 @@ class CardRepository {
         apr: row.apr,
         minimumPaymentCents: row.minimumPaymentCents,
         creditLimitCents: row.creditLimitCents,
-        promoApr: row.promoApr,
-        promoExpiresAt: row.promoExpiresAt,
-        postPromoApr: row.postPromoApr,
+        promoTransactions:
+            _decodeTransactions(row.promoTransactionsJson),
         statementCloseDay: row.statementCloseDay,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       );
+
+  String _encodeTransactions(List<PromoTransaction> transactions) {
+    final list = transactions.map((t) => t.toJson()).toList();
+    return jsonEncode(list);
+  }
+
+  List<PromoTransaction> _decodeTransactions(String json) {
+    try {
+      final list = jsonDecode(json) as List<dynamic>;
+      return list
+          .map((e) => PromoTransaction.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
 }

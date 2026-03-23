@@ -7,7 +7,7 @@ part 'simulation_result.g.dart';
 
 /// Warning generated when a promo deadline cannot be met.
 @freezed
-class PromoAlert with _$PromoAlert {
+abstract class PromoAlert with _$PromoAlert {
   const factory PromoAlert({
     required String cardId,
     required String cardName,
@@ -24,7 +24,7 @@ class PromoAlert with _$PromoAlert {
 
 /// Full output for one strategy run.
 @freezed
-class SimulationResult with _$SimulationResult {
+abstract class SimulationResult with _$SimulationResult {
   const factory SimulationResult({
     required String strategyName,
     required String strategyDescription,
