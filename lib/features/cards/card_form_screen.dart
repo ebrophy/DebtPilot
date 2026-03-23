@@ -73,9 +73,11 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             _Section(
               title: 'Card Details',
               children: [
@@ -84,6 +86,7 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
                   decoration: const InputDecoration(labelText: 'Card Name'),
                   validator: (v) =>
                       (v == null || v.isEmpty) ? 'Required' : null,
+                  onChanged: (v) => _name = v,
                   onSaved: (v) => _name = v ?? '',
                 ),
                 const SizedBox(height: 12),
@@ -95,6 +98,7 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
                   ),
                   maxLength: 4,
                   keyboardType: TextInputType.number,
+                  onChanged: (v) => _lastFour = v.isEmpty ? null : v,
                   onSaved: (v) => _lastFour = (v?.isEmpty ?? true) ? null : v,
                 ),
                 const SizedBox(height: 12),
@@ -133,6 +137,8 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
                     if (n == null || n < 1 || n > 28) return 'Enter 1–28';
                     return null;
                   },
+                  onChanged: (v) =>
+                      _statementCloseDay = int.tryParse(v) ?? _statementCloseDay,
                   onSaved: (v) =>
                       _statementCloseDay = int.tryParse(v ?? '') ?? 1,
                 ),
@@ -159,7 +165,9 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
                     )
                   : Text(isEdit ? 'Save Changes' : 'Add Card'),
             ),
+            const SizedBox(height: 16),
           ],
+        ),
         ),
       ),
     );
