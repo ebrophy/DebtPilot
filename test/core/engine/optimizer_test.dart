@@ -1,8 +1,9 @@
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:debt_pilot/core/engine/optimizer.dart';
 import 'package:debt_pilot/core/models/card_account.dart';
 import 'package:debt_pilot/core/models/cash_flow.dart';
+import 'package:debt_pilot/core/models/promo_transaction.dart';
 
 void main() {
   final optimizer = Optimizer();
@@ -14,9 +15,7 @@ void main() {
     required int balanceCents,
     required double apr,
     required int minimumCents,
-    double? promoApr,
-    DateTime? promoExpiresAt,
-    double? postPromoApr,
+    List<PromoTransaction> promoTransactions = const [],
   }) =>
       CardAccount(
         id: id,
@@ -28,9 +27,7 @@ void main() {
         statementCloseDay: 1,
         createdAt: now,
         updatedAt: now,
-        promoApr: promoApr,
-        promoExpiresAt: promoExpiresAt,
-        postPromoApr: postPromoApr,
+        promoTransactions: promoTransactions,
       );
 
   group('Optimizer.runAll', () {
@@ -77,7 +74,6 @@ void main() {
         startMonth: now,
       );
 
-      // Engine handles empty cards gracefully (0 months, 0 interest)
       for (final r in results) {
         expect(r.monthsToDebtFree, equals(0));
         expect(r.totalInterestPaidCents, equals(0));
@@ -94,9 +90,15 @@ void main() {
           balanceCents: 300000,
           apr: 24.99,
           minimumCents: 5000,
-          promoApr: 0.0,
-          promoExpiresAt: DateTime(2024, 7, 1),
-          postPromoApr: 24.99,
+          promoTransactions: [
+            PromoTransaction(
+              id: 'a-promo',
+              balanceCents: 300000,
+              promoApr: 0.0,
+              expiresAt: DateTime(2024, 7, 1),
+              postPromoApr: 24.99,
+            ),
+          ],
         ),
         _card(
           id: 'b',

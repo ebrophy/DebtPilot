@@ -3,32 +3,29 @@ import '../models/cash_flow.dart';
 import '../models/payment_schedule.dart';
 import '../models/simulation_result.dart';
 import '../utils/interest_calc.dart';
-import '../utils/currency.dart';
 import 'strategies/strategy.dart';
 
 /// Month-by-month debt payoff simulation engine.
 ///
 /// For each month:
-/// 1. Check promo expirations — flip APR when promo expires
-/// 2. Let the strategy allocate payments
-/// 3. Apply payments to balances
-/// 4. Accrue interest on remaining balances (interest applied AFTER payments)
-/// 5. Record state and advance to next month
+/// 1. Fire promo-expiry alerts for tranches that expire this month.
+/// 2. Update each [CardState]'s effective APR.
+/// 3. Let the strategy allocate total payments per card.
+/// 4. Apply payments (engine distributes across promo tranches automatically).
+/// 5. Accrue interest per-tranche and on non-promo balance.
+/// 6. Record state and advance to next month.
 class SimulationEngine {
   static const int _maxMonths = 600; // 50 years — safety circuit-breaker
 
-  /// Run a complete simulation and return the [SimulationResult].
   SimulationResult run({
     required List<CardAccount> cards,
     required CashFlow cashFlow,
     required PayoffStrategy strategy,
     required DateTime startMonth,
   }) {
-    // Check feasibility
-    final totalMinimums = cards.fold<int>(
-      0,
-      (sum, c) => sum + c.minimumPaymentCents,
-    );
+    // Feasibility check
+    final totalMinimums =
+        cards.fold<int>(0, (sum, c) => sum + c.minimumPaymentCents);
     if (totalMinimums > cashFlow.debtBudgetCents) {
       return _buildCrisisResult(
         strategy: strategy,
@@ -38,12 +35,18 @@ class SimulationEngine {
       );
     }
 
-    // Initialise mutable card states
-    final states = cards.map((c) => CardState(
-          card: c,
-          currentBalanceCents: c.balanceCents,
-          currentApr: c.effectiveApr(startMonth),
-        )).toList();
+    // Initialise mutable card states with per-tranche balance maps.
+    final states = cards.map((c) {
+      final trancheBalances = {
+        for (final t in c.promoTransactions) t.id: t.balanceCents,
+      };
+      return CardState(
+        card: c,
+        currentBalanceCents: c.balanceCents,
+        currentApr: c.apr,
+        trancheBalances: trancheBalances,
+      );
+    }).toList();
 
     final schedule = <MonthlyPayment>[];
     var totalInterest = 0;
@@ -52,28 +55,50 @@ class SimulationEngine {
     final promoAlerts = <PromoAlert>[];
 
     for (var month = 0; month < _maxMonths; month++) {
-      // All cards paid off?
       if (states.every((s) => s.isPaidOff)) break;
 
-      // Step 1: update effective APRs (promo expirations)
+      // Step 1: check for promo expirations this month and record alerts.
       for (final state in states) {
-        state.currentApr = state.card.effectiveApr(currentMonth);
+        for (final t in state.card.promoTransactions) {
+          if (_isSameMonth(currentMonth, t.expiresAt)) {
+            final bal = state.trancheBalances[t.id] ?? 0;
+            if (bal > 0) {
+              promoAlerts.add(PromoAlert(
+                cardId: state.card.id,
+                cardName: state.card.name,
+                promoExpiresAt: t.expiresAt,
+                projectedBalanceAtExpiry: bal,
+                postPromoApr: t.postPromoApr,
+                estimatedAdditionalInterestCents:
+                    InterestCalc.projectedInterestCents(
+                        bal, t.postPromoApr, 12),
+              ));
+            }
+          }
+        }
       }
 
-      // Step 2: allocate payments via strategy
+      // Step 2: update non-promo APR (in case it changes — currently constant,
+      //         but kept here for future variable-rate support).
+      for (final state in states) {
+        state.currentApr = state.card.apr;
+      }
+
+      // Step 3: strategy allocates total payment per card.
       final rawPayments = strategy.allocate(
         states,
         cashFlow.debtBudgetCents,
         currentMonth,
       );
 
-      // Step 3: apply payments & accrue interest
+      // Step 4 & 5: apply payments and accrue interest.
       final cardPayments = <CardPayment>[];
       var monthTotalPaid = 0;
       var monthTotalInterest = 0;
 
       for (final rawPayment in rawPayments) {
-        final state = states.firstWhere((s) => s.card.id == rawPayment.cardId);
+        final state =
+            states.firstWhere((s) => s.card.id == rawPayment.cardId);
 
         if (state.isPaidOff) {
           cardPayments.add(rawPayment.copyWith(
@@ -84,21 +109,14 @@ class SimulationEngine {
           continue;
         }
 
-        // Apply payment
-        final paid = rawPayment.paymentCents
-            .clamp(0, state.currentBalanceCents);
-        state.currentBalanceCents =
-            Currency.subtract(state.currentBalanceCents, paid);
+        // Apply payment — distributes across tranches internally.
+        final paid = state.applyPayment(rawPayment.paymentCents, currentMonth);
 
-        // Accrue interest on remaining balance (AFTER payment)
-        final interest =
-            InterestCalc.monthlyInterestCents(
-              state.currentBalanceCents,
-              state.currentApr,
-            );
-        state.currentBalanceCents += interest;
-        monthTotalInterest += interest;
+        // Accrue interest on all segments.
+        final interest = state.accrueInterest(currentMonth);
+
         monthTotalPaid += paid;
+        monthTotalInterest += interest;
         totalInterest += interest;
         totalPaid += paid;
 
@@ -121,38 +139,7 @@ class SimulationEngine {
         totalRemainingDebtCents: totalRemainingDebt,
       ));
 
-      // Advance month
       currentMonth = _nextMonth(currentMonth);
-    }
-
-    // Build promo alerts for any promo that wasn't cleared before expiry
-    for (final state in states) {
-      final card = state.card;
-      if (!card.hasPromo) continue;
-      // Find the month entry when promo expired
-      final expiryMonth = _monthOf(card.promoExpiresAt!);
-      final monthEntry = schedule.firstWhere(
-        (m) => _monthOf(m.month) == expiryMonth,
-        orElse: () => schedule.last,
-      );
-      final cardEntry = monthEntry.cardPayments
-          .firstWhere((cp) => cp.cardId == card.id,
-              orElse: () => monthEntry.cardPayments.first);
-      if (cardEntry.balanceAfterCents > 0) {
-        final estimatedExtra = InterestCalc.projectedInterestCents(
-          cardEntry.balanceAfterCents,
-          card.postPromoApr ?? card.apr,
-          12,
-        );
-        promoAlerts.add(PromoAlert(
-          cardId: card.id,
-          cardName: card.name,
-          promoExpiresAt: card.promoExpiresAt!,
-          projectedBalanceAtExpiry: cardEntry.balanceAfterCents,
-          postPromoApr: card.postPromoApr ?? card.apr,
-          estimatedAdditionalInterestCents: estimatedExtra,
-        ));
-      }
     }
 
     return SimulationResult(
@@ -191,8 +178,8 @@ class SimulationEngine {
     );
   }
 
-  DateTime _nextMonth(DateTime d) =>
-      DateTime(d.year, d.month + 1, 1);
+  DateTime _nextMonth(DateTime d) => DateTime(d.year, d.month + 1, 1);
 
-  DateTime _monthOf(DateTime d) => DateTime(d.year, d.month, 1);
+  bool _isSameMonth(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month;
 }
