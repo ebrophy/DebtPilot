@@ -66,7 +66,7 @@ class DashboardScreen extends ConsumerWidget {
             );
           }
 
-          final cashFlow = cashFlowAsync.valueOrNull;
+          final cashFlow = cashFlowAsync.value;
           if (cashFlow == null) {
             return EmptyState(
               icon: Icons.account_balance_wallet_outlined,
@@ -88,7 +88,7 @@ class DashboardScreen extends ConsumerWidget {
               DebtSummaryCard(
                 totalDebtCents: totalDebt,
                 cardCount: cards.length,
-                result: resultAsync.valueOrNull,
+                result: resultAsync.value,
               ),
               const SizedBox(height: 16),
               resultAsync.when(
@@ -256,7 +256,7 @@ class _QuickAction extends StatelessWidget {
             children: [
               Icon(icon, color: AppColors.primary),
               const SizedBox(width: 8),
-              Text(label),
+              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
             ],
           ),
         ),

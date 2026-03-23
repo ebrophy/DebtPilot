@@ -33,36 +33,25 @@ class PromoCountdown extends StatelessWidget {
     // Show count of additional active tranches if more than one.
     final extraCount = activeTranches.length - 1;
 
+    final suffix =
+        ' → ${soonest.postPromoApr.toStringAsFixed(2)}% after'
+        '${extraCount > 0 ? '  +$extraCount more' : ''}';
+
     return Row(
       children: [
         Icon(Icons.timer_outlined, size: 16, color: color),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          '→ ${soonest.postPromoApr.toStringAsFixed(2)}% after',
-          style: TextStyle(
-            color: color.withValues(alpha: 0.7),
-            fontSize: 12,
-          ),
-        ),
-        if (extraCount > 0) ...[
-          const SizedBox(width: 6),
-          Text(
-            '+$extraCount more',
+        Flexible(
+          child: Text(
+            '$label$suffix',
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: color.withValues(alpha: 0.6),
-              fontSize: 12,
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
           ),
-        ],
+        ),
       ],
     );
   }
