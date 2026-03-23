@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/card_account.dart';
+import '../../core/models/promo_transaction.dart';
 import '../../core/utils/currency.dart';
 import '../../shared/theme/app_colors.dart';
 import 'providers/cards_provider.dart';
@@ -102,19 +104,51 @@ class CardDetailScreen extends ConsumerWidget {
                       if (card.hasPromo) ...[
                         const Divider(height: 24),
                         Text(
-                          'Promotional Rate',
+                          'Promo Purchases',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: AppColors.success,
                           ),
                         ),
                         const SizedBox(height: 8),
-                        _DetailRow('Promo APR', '${card.promoApr!.toStringAsFixed(2)}%'),
-                        _DetailRow(
-                          'Promo Expires',
-                          card.promoExpiresAt?.toIso8601String().split('T').first ?? 'N/A',
-                        ),
-                        if (card.postPromoApr != null)
-                          _DetailRow('Post-Promo APR', '${card.postPromoApr!.toStringAsFixed(2)}%'),
+                        ...card.promoTransactions.map((t) {
+                          final active = t.isActive(now);
+                          final expiryStr =
+                              t.expiresAt.toIso8601String().split('T').first;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (t.label != null)
+                                  Text(
+                                    t.label!,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                _DetailRow(
+                                  'Balance',
+                                  Currency.format(t.balanceCents),
+                                ),
+                                _DetailRow(
+                                  'Rate',
+                                  active
+                                      ? '${t.promoApr.toStringAsFixed(2)}% (active)'
+                                      : '${t.postPromoApr.toStringAsFixed(2)}% (expired)',
+                                ),
+                                _DetailRow(
+                                  active ? 'Expires' : 'Expired',
+                                  expiryStr,
+                                ),
+                                if (active)
+                                  _DetailRow(
+                                    'Post-Promo',
+                                    '${t.postPromoApr.toStringAsFixed(2)}%',
+                                  ),
+                              ],
+                            ),
+                          );
+                        }),
                       ],
                     ],
                   ),
